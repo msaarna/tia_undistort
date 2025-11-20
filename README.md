@@ -114,7 +114,7 @@ Because the TIA is non-linear, you cannot simply treat `AUDV1` as a linear "frac
     *   This is the binary data intended to be included directly in your ASM code.
 
 *   **WAV (`-f wav`):** The output is **32-bit Floating Point WAV**.
-    *   **Important:** This WAV file represents the **Control Data**, NOT the simulated sound. The intent is you can feed the WAV file to another utility that performs ADPCM compression. 
+    *   **Important:** This WAV file represents the **Control Data**, NOT the simulated sound. The intent is you can feed the WAV file to another utility that performs some final pre-encoding step. It's crucial you don't do any operation on the WAV file that would alter it's levels, like filtering, normilisation, eq, etc.
     *   If you view this WAV in an editor, it will look distorted (bent curves, quantization noise). **This is intentional.**
     *   It represents the exact values (normalized 0.0-1.0) that must be fed to the hardware to produce a linear sound. Use this format if you need to pass the data to another tool (like a packer or compressor) before final conversion to binary.
 
