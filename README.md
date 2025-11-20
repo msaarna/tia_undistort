@@ -6,7 +6,7 @@ By "undistorting" the audio data before it reaches the hardware, you can achieve
 
 ## 📉 The Problem
 
-The Atari 2600 TIA chip does not mix audio channels linearly. When combining volumes from two channels (or driving a single channel against the chip's impedance), the output volume follows a specific curve rather than a straight line.
+The Atari 2600 TIA chip does not mix audio channels linearly. When combining volumes from two channels (or driving a single channel against the chip's impedance), the output volume follows a curve rather than a straight line.
 
 The mixing formula is approximately:
 
@@ -21,9 +21,7 @@ If you play linear PCM samples directly through the TIA, the non-linear response
 
 ## 🚀 The Solution
 
-**TIA Undistort** analyzes your source audio and applies the **inverse** of the TIA's mixing function. It calculates exactly what value must be written to the TIA registers ($x$) to achieve the desired linear output ($y$).
-
-$$ x = \frac{30 \cdot M \cdot y}{30 + M - (M \cdot y)} $$
+**TIA Undistort** analyzes your source audio and applies the **inverse** of the TIA's mixing function. It calculates exactly what value must be written to the TIA registers to achieve the desired linear output.
 
 The result is a pre-distorted sample that, when run through the TIA's non-linear hardware, sounds linear to the human ear.
 
@@ -31,11 +29,11 @@ The result is a pre-distorted sample that, when run through the TIA's non-linear
 
 *   **Inverse Curve Mapping:** Mathematically perfect inversion of the TIA mixing circuit.
 *   **High-Quality Resampling:** Uses `libsamplerate` (Secret Rabbit Code) to resample audio to your target frequency (e.g., 15.720 kHz) with proper anti-aliasing filters.
+*   **Extended Resolution Mode (`-x`):** Support for 5/76 cycle PWM kernels, treating the Atari as a 256-level non-linear DAC.
 *   **Automatic Normalization:** Normalizes input to 0dB to utilize the full bit-depth resolution of the TIA registers.
 *   **Flexible Output:**
     *   **RAW:** Unsigned 8-bit (0-255), ready for inclusion in ASM projects.
-    *   **WAV:** 32-bit Float WAV, preserving the pre-distorted curve for further processing chains.
-*   **Configurable Max Volume:** Supports single-channel (Max 15) or combined-channel (Max 30) playback routines.
+    *   **WAV:** 32-bit Float WAV, representing the **control data** (pre-distorted), suitable for further processing chains (like ADPCM encoding).
 
 ## 🛠️ Building & Installation
 
@@ -74,42 +72,49 @@ gcc -o tia_undistort tia_undistort.c -lsndfile -lsamplerate -lm
 | `-i` | **Input file.** Supports WAV, OGG, FLAC, etc. |
 | `-o` | **Output file.** |
 | `-r` | **Target Sample Rate (Hz).** Resamples input using high-quality sinc interpolation. Useful for matching scanline frequencies (e.g., `15720`). |
-| `-m` | **Max Volume (15 or 30).** Default is `30`. Use `15` if your playback routine only uses `AUDV0`. Use `30` if you sum `AUDV0 + AUDV1`. |
+| `-m` | **Max Volume (15 or 30).** Default is `30`. Use `15` if your playback routine only uses `AUDV0`. Use `30` if you sum `AUDV0 + AUDV1`. Ignored if `-x` is used. |
+| `-x` | **Extended Resolution Mode.** Enables logic for PWM kernels (see below). |
 | `-f` | **Output Format (`raw` or `wav`).** Default is `raw`. |
+
+### Extended Resolution Mode (`-x`)
+
+This mode supports advanced playback kernels that utilize pulse-width modulation to increase bit depth. Specifically, it targets kernels where:
+1.  `AUDV0` is held for the full scanline (76 cycles).
+2.  `AUDV1` is held for ~5 cycles, and then zeroed for ~71 cycles.
+
+Because the TIA is non-linear, you cannot simply treat `AUDV1` as a linear "fractional" addition. **TIA Undistort** solves this by generating a palette of all 256 possible physical states, sorting them by effective voltage, and mapping your audio to the closest physical match.
+
+**Output in this mode:**
+*   **High Nibble:** `AUDV0` value.
+*   **Low Nibble:** `AUDV1` value.
 
 ### Examples
 
-**1. Prepare a sample for a 1-line kernel (approx 15.7kHz) using combined voices:**
+**1. Prepare a sample for a 1-line kernel (approx 15.7kHz) using standard combined voices:**
 
 ```bash
 ./tia_undistort -i music.wav -o music_tia.raw -r 15720 -m 30
 ```
-*Produces an unsigned 8-bit RAW file.*
 
-**2. Prepare a sample for a single voice (Max Vol 15):**
+**2. Prepare a high-quality sample using the PWM technique (`-x`):**
 
 ```bash
-./tia_undistort -i sfx.wav -o sfx_tia.raw -m 15
+./tia_undistort -i speech.wav -o speech_pwm.raw -r 15720 -x
 ```
 
-**3. Output a WAV file for visual inspection:**
+**3. Output a WAV file for further processing (e.g., ADPCM encoding):**
 
 ```bash
-./tia_undistort -i kick.wav -o kick_distorted.wav -f wav
+./tia_undistort -i kick.wav -o kick_pre_distorted.wav -x -f wav
 ```
 
 ## 📦 Output Formats
 
 *   **RAW (`-f raw`):** The output is **Unsigned 8-bit PCM (0-255)**.
-    *   0 = Minimum TIA Volume
-    *   255 = Maximum TIA Volume
-    *   *Note: This maps linearly to the TIA volume register range (0-15 or 0-30).*
+    *   This is the binary data intended to be included directly in your ASM code.
 
 *   **WAV (`-f wav`):** The output is **32-bit Floating Point WAV**.
-    *   -1.0 to 1.0 range.
-    *   Useful if you need to pass the data to another tool (like a packer or compressor) that expects standard audio files.
-
-## 📜 License
-
-Open Source. Feel free to use this in your own Atari 2600 development toolchains.
+    *   **Important:** This WAV file represents the **Control Data**, NOT the simulated sound. The intent is you can feed the WAV file to another utility that performs ADPCM compression. 
+    *   If you view this WAV in an editor, it will look distorted (bent curves, quantization noise). **This is intentional.**
+    *   It represents the exact values (normalized 0.0-1.0) that must be fed to the hardware to produce a linear sound. Use this format if you need to pass the data to another tool (like a packer or compressor) before final conversion to binary.
 
